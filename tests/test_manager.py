@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import struct
 import subprocess
 import threading
 import zipfile
@@ -106,10 +107,22 @@ def fake_release(monkeypatch, jar_bytes, digest=None, tag="160", on_download=Non
     monkeypatch.setattr("endstone_broadcaster.manager.urllib.request.urlopen", urlopen)
 
 
-def jar_fixture():
+def jar_fixture(schema=9):
+    # A Java integer ConstantValue field, as shipped in upstream Constants.class.
+    def utf8(value):
+        encoded = value.encode()
+        return b"\x01" + struct.pack(">H", len(encoded)) + encoded
+
+    constants = (
+        bytes.fromhex("cafebabe0000003d0005")
+        + utf8("CONFIG_VERSION") + utf8("I") + utf8("ConstantValue")
+        + b"\x03" + struct.pack(">i", schema)
+        + bytes.fromhex("0000000000000000000100190001000200010003000000020004")
+    )
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w") as jar:
         jar.writestr("META-INF/MANIFEST.MF", "Main-Class: Example\n")
+        jar.writestr("com/rtm516/mcxboxbroadcast/core/Constants.class", constants)
     return output.getvalue()
 
 
@@ -137,7 +150,7 @@ def test_update_migrates_config_before_restarting(manager, monkeypatch):
     monkeypatch.setattr(manager, "_kill_process", kill)
     monkeypatch.setattr(manager, "_spawn_process", spawn)
     monkeypatch.setattr("endstone_broadcaster.manager.read_properties", lambda _: {})
-    jar = jar_fixture()
+    jar = jar_fixture(schema=7)
     fake_release(monkeypatch, jar)
     manager.check_for_updates()
     assert steps == ["kill", "spawn"]
@@ -289,7 +302,7 @@ def test_bootstrap_refuses_cached_pre_26_60_jar_when_update_is_unavailable(
     manager._bootstrap()
     spawn.assert_not_called()
     assert manager.running is False
-    assert "build 160–162" in manager.logger.error.call_args.args[0]
+    assert "build 160+" in manager.logger.error.call_args.args[0]
 
 
 def test_empty_existing_config_gets_backed_up_and_initialized(tmp_path):
@@ -345,13 +358,13 @@ def test_java_launch_failure_stops_adapter(manager, monkeypatch):
     assert manager.signaling_proxy is None
 
 
-@pytest.mark.parametrize("build,schema", [(160, 7), (161, 8), (162, 9)])
+@pytest.mark.parametrize("build,schema", [(160, 7), (161, 8), (162, 9), (167, 9), (168, 9)])
 def test_offline_cached_build_writes_compatible_schema(
     manager, monkeypatch, build, schema
 ):
     import yaml
 
-    manager.jar_path.write_bytes(b"cached")
+    manager.jar_path.write_bytes(jar_fixture(schema=schema))
     manager.version_file.write_text(str(build))
     monkeypatch.setattr("endstone_broadcaster.manager.read_properties", lambda _: {})
     manager.setup_config()
@@ -403,7 +416,8 @@ def test_update_to162_preserves_config_preferences(manager, monkeypatch, version
     assert "web-query-fallback" not in config["session"]
 
 
-def test_future_release_uses_reviewed162_metadata(manager, monkeypatch):
+@pytest.mark.parametrize("tag", ["163", "167", "168"])
+def test_current_and_future_releases_download_latest_compatible_schema(manager, monkeypatch, tag):
     jar = jar_fixture()
     calls = []
 
@@ -411,30 +425,43 @@ def test_future_release_uses_reviewed162_metadata(manager, monkeypatch):
         url = request.full_url
         calls.append(url)
         if url.endswith("releases/latest"):
-            return io.BytesIO(json.dumps({"tag_name": "163"}).encode())
-        if url.endswith("releases/tags/162"):
             return io.BytesIO(
                 json.dumps(
                     {
-                        "tag_name": "162",
+                        "tag_name": tag,
                         "assets": [
                             {
                                 "name": manager.github_jar_name,
-                                "browser_download_url": "https://example.invalid/162.jar",
+                                "browser_download_url": "https://example.invalid/latest.jar",
                                 "digest": "sha256:" + hashlib.sha256(jar).hexdigest(),
                             }
                         ],
                     }
                 ).encode()
             )
-        assert url == "https://example.invalid/162.jar"
+        assert url == "https://example.invalid/latest.jar"
         return io.BytesIO(jar)
 
     monkeypatch.setattr("endstone_broadcaster.manager.urllib.request.urlopen", get)
     manager.check_for_updates()
-    assert manager._local_version() == "162"
+    assert manager._local_version() == tag
     assert manager.jar_path.read_bytes() == jar
-    assert any("releases/tags/162" in url for url in calls)
+    assert manager._jar_is_supported()
+    assert len(calls) == 2
+
+
+def test_future_schema_does_not_interrupt_installed_helper(manager, monkeypatch):
+    manager.jar_path.write_bytes(jar_fixture())
+    manager.version_file.write_text("167")
+    process = manager.proc = Mock()
+    kill = Mock()
+    monkeypatch.setattr(manager, "_kill_process", kill)
+    fake_release(monkeypatch, jar_fixture(schema=10), tag="168")
+    manager.check_for_updates()
+    assert manager._local_version() == "167"
+    assert manager.proc is process
+    kill.assert_not_called()
+    assert "requires config schema 10" in manager.logger.error.call_args.args[0]
 
 
 def test_future_cached_build_is_not_downgraded(manager, monkeypatch):

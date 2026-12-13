@@ -1,6 +1,4 @@
-[Download compatibility release v1.1.3](https://github.com/TheNINJALLO/endstone-broadcaster/releases/tag/v1.1.3).
-
-> Compatibility update **1.1.3** targets **Endstone 0.11.16 / BDS 1.26.65.1**, protocol **2225**, Python **3.11+**. API level remains **0.11**. Keep configuration and player data when replacing the wheel. Earlier acceptance records below describe their original builds; current qualification is tracked in the workspace upgrade report.
+> Compatibility build **1.1.4** targets **Endstone 0.11.17 / BDS 1.26.70.3**, protocol **2259**. Use the matching **BlockData 0.6.11**, **Enchantment 1.1.9** and **WorldChunks 0.3.6** bundles where applicable. API level remains **0.11**. Preserve configuration and player data; historical validation below refers to its original builds.
 
 <!-- endstone-professional-header:start -->
 <p align="center">
@@ -13,9 +11,9 @@
 </p>
 
 <p align="center">
-  <img alt="Endstone 0.11.16" src="https://img.shields.io/badge/Endstone-0.11.16-52b7a8?style=flat-square">
+  <img alt="Endstone 0.11.17" src="https://img.shields.io/badge/Endstone-0.11.17-52b7a8?style=flat-square">
   <img alt="API 0.11" src="https://img.shields.io/badge/API-0.11-63b8ff?style=flat-square">
-  <img alt="Minecraft 26.60" src="https://img.shields.io/badge/Minecraft-26.60-8b7dff?style=flat-square">
+  <img alt="Minecraft 26.70" src="https://img.shields.io/badge/Minecraft-26.70-8b7dff?style=flat-square">
   <img alt="Python >=3.11" src="https://img.shields.io/badge/Python-%3E=3.11-3776AB?style=flat-square&amp;logo=python&amp;logoColor=white">
 </p>
 
@@ -33,13 +31,13 @@
 
 ## Overview
 
-Endstone Broadcaster runs MCXboxBroadcast Standalone beside your Bedrock server so friends of the authenticated Xbox account can discover and join it. Release **1.1.2** targets Minecraft **26.60**, MCXboxBroadcast **reviewed builds 160–162**, and its new NetherNet relay.
+Endstone Broadcaster runs MCXboxBroadcast Standalone beside your Bedrock server so friends of the authenticated Xbox account can discover and join it. Build **1.1.4** targets Endstone **0.11.17**, Minecraft **26.70**, and MCXboxBroadcast **167** over NetherNet.
 
 ## What it does
 
 - Provisions Java **21** when the Java on PATH or a cached runtime is too old.
-- Checks upstream at startup and every 12 hours, installing only reviewed builds 160–162. If latest is newer, it selects build 162 and logs that a wrapper update is needed. Downloads are checked before replacing the installed JAR, including SHA-256 when GitHub supplies a digest.
-- Supports schemas **7, 8 and 9**, matching the installed JAR (160→7, 161→8, 162→9). Schema upgrades keep a copy at `config.yml.pre-v<TARGET>.bak`; existing backups are retained.
+- Checks upstream at startup and every 12 hours and downloads the latest standalone release. Reads the configuration schema from the JAR's `Constants.CONFIG_VERSION` field without executing Java. Builds such as **167** and future releases using a supported schema update automatically. Downloads are checked before replacing the installed JAR, including SHA-256 when GitHub supplies a digest.
+- Supports schemas **7, 8 and 9**. Historical cached builds 160/161/162 use schemas 7/8/9; newer cached JARs declare their own schema. An unsupported schema leaves the installed helper intact and logs the required wrapper update. Schema upgrades keep a copy at `config.yml.pre-v<TARGET>.bak`; existing backups are retained.
 - Queries the backend over NetherNet for live session details, with configured metadata as a fallback.
 - Handles older NetherNet status endpoints that reject the new broadcaster's query parameters with HTTP 404.
 - Passes authentication and status messages to the Endstone console.
@@ -49,19 +47,19 @@ Endstone Broadcaster runs MCXboxBroadcast Standalone beside your Bedrock server 
 
 | Component | Requirement |
 |---|---|
-| Endstone API | `0.11` (`endstone>=0.11.9,<0.12`; current stable release: `0.11.14`) |
-| Minecraft / advertised Xbox session | **26.60**, protocol **2225** in upstream build 160 |
+| Endstone API | `0.11` (`endstone>=0.11.17,<0.12`) |
+| Minecraft / advertised Xbox session | **26.70**, protocol **2259** in upstream build 167 |
 | Backend | NetherNet HTTP signaling and support for the connecting client's game protocol |
-| MCXboxBroadcast Standalone | **160–162**; reviewed builds downloaded automatically |
+| MCXboxBroadcast Standalone | **167**; latest releases with supported schemas download automatically |
 | Java | **21+**; portable Temurin 21 JRE installed if needed |
 | Python | **3.11+**; automatic tar extraction on Linux/macOS needs **3.11.8+** |
-| Plugin release | **v1.1.2** |
+| Plugin build | **v1.1.4** |
 
-Updating this wrapper updates the broadcaster, not the Endstone server binary or its game protocol. Endstone 0.11.14 is paired with BDS 1.26.52.3; use a server release or a protocol translator that accepts 26.60 clients as well as enabling NetherNet. Check the [Endstone releases](https://github.com/EndstoneMC/endstone/releases) and your translator's compatibility before upgrading the server.
+Use Endstone **0.11.17** with BDS **1.26.70.3** for native 26.70 clients and enable NetherNet. The server runtime is installed separately from this wrapper. See the [Endstone releases](https://github.com/EndstoneMC/endstone/releases).
 
 ## Install
 
-Download `endstone_broadcaster-1.1.3-py3-none-any.whl` from the [v1.1.3 release](https://github.com/TheNINJALLO/endstone-broadcaster/releases/tag/v1.1.3), or build it from this source. Back up the full plugin data folder and old wheel before installing.
+Install the compatibility bundle's `endstone_broadcaster-1.1.4-py3-none-any.whl`, or build it from this source. Back up the full plugin data folder and old wheel before installing.
 
 1. Stop Endstone and replace the old broadcaster wheel in `plugins/` with the new wheel.
 2. Ensure the backend uses `transport=nethernet` in `server.properties`. Restart the backend after changing its transport.
@@ -71,7 +69,7 @@ Download `endstone_broadcaster-1.1.3-py3-none-any.whl` from the [v1.1.3 release]
 
 The plugin data folder contains `config.yml`, `endstone-broadcaster.jar`, `jar_version.txt`, the optional `jre-21/` runtime, and upstream's `cache/`. Keep this folder when upgrading to retain authentication and player history.
 
-## How NetherNet works in 26.60
+## NetherNet signaling
 
 [Upstream build 160](https://github.com/MCXboxBroadcast/Broadcaster/releases/tag/160) removes the old transfer proxy. It relays Xbox session negotiation to the backend's HTTP signaling endpoint, gathers the client's ICE candidates, and sends the backend's answer back to the client. Game traffic then flows directly between the client and backend over WebRTC.
 
@@ -87,7 +85,7 @@ For BDS, `server-udp-ports` belongs in `server.properties`. It is separate from 
 
 ## Configuration
 
-With build 162, the generated `config.yml` uses upstream schema 9. This is the core session section:
+With build 167, the generated `config.yml` uses upstream schema 9. This is the core session section:
 
 ```yaml
 session:

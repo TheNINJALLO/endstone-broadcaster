@@ -13,14 +13,19 @@ from pathlib import Path
 
 import yaml
 
-from endstone_broadcaster.config import build_config, read_properties, sync_config
+from endstone_broadcaster.config import (
+    SUPPORTED_CONFIG_VERSIONS,
+    build_config,
+    read_properties,
+    sync_config,
+)
+from endstone_broadcaster.jar import config_version
 from endstone_broadcaster.signaling import SignalingHTTPProxy
 
 JAVA_VERSION = 21
 MIN_BROADCASTER_BUILD = 160
-# Only install releases whose config migrations have been reviewed by this wrapper.
+# Historical cached builds predate the embedded-schema update check.
 BUILD_SCHEMAS = {160: 7, 161: 8, 162: 9}
-MAX_BROADCASTER_BUILD = max(BUILD_SCHEMAS)
 UPDATE_INTERVAL = 43200
 MONITOR_INTERVAL = 30
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -170,12 +175,20 @@ class BroadcasterManager:
 
     def _jar_is_supported(self):
         version = self._local_version()
-        return (
-            not self._recovery_required
-            and self.jar_path.is_file()
-            and version.isdecimal()
-            and int(version) in BUILD_SCHEMAS
-        )
+        if self._recovery_required or not self.jar_path.is_file() or not version.isdecimal():
+            return False
+        if int(version) < MIN_BROADCASTER_BUILD:
+            return False
+        try:
+            return self._installed_schema() in SUPPORTED_CONFIG_VERSIONS
+        except (OSError, ValueError, KeyError, IndexError, zipfile.BadZipFile):
+            return False
+
+    def _installed_schema(self):
+        version = int(self._local_version())
+        if version in BUILD_SCHEMAS:
+            return BUILD_SCHEMAS[version]
+        return config_version(self.jar_path)
 
     def check_for_updates(self):
         if self._recovery_required:
@@ -196,24 +209,8 @@ class BroadcasterManager:
             tag = release.get("tag_name", "")
             if not tag.isdecimal() or int(tag) < MIN_BROADCASTER_BUILD:
                 raise RuntimeError(
-                    "Minecraft 26.60 requires MCXboxBroadcast build 160 or newer"
+                    "MCXboxBroadcast build 160 or newer is required"
                 )
-            if int(tag) > MAX_BROADCASTER_BUILD:
-                self.logger.warning(
-                    f"Upstream build {tag} is newer than this wrapper supports; "
-                    f"using reviewed build {MAX_BROADCASTER_BUILD}. Update the plugin "
-                    "before using newer broadcaster builds."
-                )
-                request = urllib.request.Request(
-                    "https://api.github.com/repos/MCXboxBroadcast/Broadcaster/releases/tags/"
-                    f"{MAX_BROADCASTER_BUILD}",
-                    headers=USER_AGENT,
-                )
-                with urllib.request.urlopen(request, timeout=10) as response:
-                    release = json.load(response)
-                tag = release.get("tag_name", "")
-                if tag != str(MAX_BROADCASTER_BUILD):
-                    raise RuntimeError("Reviewed broadcaster release metadata mismatch")
             if self.jar_path.exists() and self._local_version().isdecimal():
                 if int(self._local_version()) > int(tag):
                     raise RuntimeError(
@@ -256,11 +253,16 @@ class BroadcasterManager:
                     or jar.testzip() is not None
                 ):
                     raise RuntimeError("Downloaded Standalone JAR is invalid")
+            target_schema = config_version(temporary)
+            if target_schema not in SUPPORTED_CONFIG_VERSIONS:
+                raise RuntimeError(
+                    f"Upstream build {tag} requires config schema {target_schema}; "
+                    "update the Endstone broadcaster plugin to support this schema"
+                )
             with self._lock:
                 if self._stopped.is_set():
                     return
                 # Reject invalid configuration before interrupting a live helper.
-                target_schema = BUILD_SCHEMAS[int(tag)]
                 self._validated_config(target_schema)
                 was_running = self.proc is not None
                 if was_running:
@@ -336,12 +338,11 @@ class BroadcasterManager:
                 shutil.rmtree(folder)
 
     def _config_schema(self):
-        version = self._local_version()
         if not self._jar_is_supported():
             raise RuntimeError(
-                "Cannot configure an unknown broadcaster JAR; supported builds are 160–162"
+                "Cannot configure broadcaster JAR; build 160+ with a supported config schema is required"
             )
-        return BUILD_SCHEMAS[int(version)]
+        return self._installed_schema()
 
     def _validated_config(self, target_schema):
         properties = read_properties(Path.cwd() / "server.properties")
@@ -370,7 +371,7 @@ class BroadcasterManager:
         )
         if properties.get("transport", "nethernet").lower() != "nethernet":
             self.logger.error(
-                "Minecraft 26.60 requires transport=nethernet in server.properties; update it and restart the server"
+                "Minecraft 26.70 requires transport=nethernet in server.properties; update it and restart the server"
             )
         session = config["session"]
         self.backend = (
@@ -406,7 +407,7 @@ class BroadcasterManager:
                     return
                 if not self._jar_is_supported():
                     raise RuntimeError(
-                        "Cannot start: a compatible MCXboxBroadcast build 160–162 is required"
+                        "Cannot start: MCXboxBroadcast build 160+ with a supported config schema is required"
                     )
                 self.setup_config()
                 self._spawn_process()

@@ -1,4 +1,4 @@
-"""Configuration for MCXboxBroadcast Standalone builds 160–162 (schemas 7–9)."""
+"""Configuration for MCXboxBroadcast Standalone schemas 7–9 (including build 167)."""
 
 import shutil
 from copy import deepcopy

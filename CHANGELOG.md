@@ -1,3 +1,10 @@
+## 1.1.4 — 2026-12-13
+
+- Target Endstone 0.11.17 / BDS 1.26.70.3.
+- Remove the build 162 download cap; install build 167 and future standalone releases whose embedded configuration schema is supported.
+- Read the schema from Constants.class without launching the downloaded JAR; retain checksum validation, configuration backups and rollback.
+- Validate automatic download against the official build 167 asset and preserve custom backend/query settings.
+
 ## 1.1.2 — 2026-11-01
 
 - Support MCXboxBroadcast config schemas 7–9, including build 161 IPv6 and build 162 web-fallback removal.
